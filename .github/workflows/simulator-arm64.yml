@@ -1,0 +1,101 @@
+name: Simulator arm64 package test
+
+# Fork-only test workflow (not part of the upstream PR): builds the arm64 .deb
+# exactly as release.yml does, installs it, and runs the Simulator smoke test
+# against the installed openastro-phd2 systemd service.
+on:
+  push:
+    branches: [ci/simulator-arm64]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb-arm64:
+    name: Build + install + smoke test (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Same dependency set as release.yml's linux-deb job.
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            build-essential \
+            cmake \
+            pkg-config \
+            debhelper \
+            dpkg-dev \
+            gettext \
+            libwxgtk3.2-dev \
+            wx-common \
+            libcfitsio-dev \
+            libnova-dev \
+            libindi-dev \
+            libopencv-dev \
+            libeigen3-dev \
+            libv4l-dev \
+            libcurl4-gnutls-dev \
+            libgtest-dev \
+            zlib1g-dev \
+            libx11-dev
+
+      - name: Build .deb
+        run: ./build-deb.sh
+
+      - name: Collect package
+        run: |
+          mkdir -p dist
+          mv ../openastro-phd2-*-arm64.deb dist/
+          ls -la dist/
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: deb-arm64-simulator
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Install package
+        run: |
+          sudo apt-get install -y -q ./dist/openastro-phd2-*-arm64.deb
+          dpkg -s openastro-phd2 | grep -E '^(Version|Architecture):'
+
+      # The simulated star's HFD (~1.2-1.9) straddles the default minimum of
+      # 1.5; lower it so frames aren't rejected as "low HFD".
+      - name: Seed config and start service
+        run: |
+          sudo systemctl stop openastro-phd2 || true
+          printf '%s\n' 'ConfigVersion=2001' 'currentProfile=1' \
+            '[profile/1]' 'name=Simulator' \
+            '[profile/1/guider]' 'StarMinHFD=1.0' \
+            | sudo tee /var/lib/openastro-phd2/.OpenAstroPHD2 > /dev/null
+          sudo chown openastro-phd2:openastro-phd2 /var/lib/openastro-phd2/.OpenAstroPHD2
+          sudo systemctl start openastro-phd2
+          for _ in $(seq 1 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/4400) 2>/dev/null; then
+              echo "JSON-RPC server is up"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::PHD2 JSON-RPC server did not come up on :4400"
+          sudo systemctl status openastro-phd2 --no-pager || true
+          exit 1
+
+      - name: Simulator smoke test
+        run: python3 scripts/phd2_sim_smoke.py --port 4400
+
+      - name: Service logs
+        if: always()
+        run: |
+          sudo journalctl -u openastro-phd2 --no-pager | tail -100 || true
+          sudo find /var/lib/openastro-phd2 -name 'PHD2_DebugLog*' -exec tail -150 {} \; || true
