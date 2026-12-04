@@ -37,11 +37,14 @@
 class GuideCamera;
 class StepGuider;
 class Rotator;
+class Scope;
 
 class GearSimulator
 {
 public:
+    static wxString SimulatorName();
     static GuideCamera *MakeCamSimulator();
+    static Scope *MakeScopeSimulator();
     static void FlipPierSide(GuideCamera *camera);
     static StepGuider *MakeAOSimulator();
     static Rotator *MakeRotatorSimulator();

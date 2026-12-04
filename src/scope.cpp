@@ -36,6 +36,7 @@
 #include "backlash_comp.h"
 #include "calreview_dialog.h"
 #include "calstep_dialog.h"
+#include "gear_simulator.h"
 #include "image_math.h"
 #include "socket_server.h"
 
@@ -361,6 +362,9 @@ wxArrayString Scope::MountList()
 #ifdef GUIDE_ALPACA
     ScopeList.Add(AlpacaMountName());
 #endif
+#ifdef SIMULATOR
+    ScopeList.Add(GearSimulator::SimulatorName());
+#endif
 
     ScopeList.Sort(&CompareNoCase);
 
@@ -398,6 +402,10 @@ Scope *Scope::Factory(const wxString& choice)
 #endif
         else if (choice == _("None"))
             pReturn = nullptr;
+#ifdef SIMULATOR
+        else if (choice == GearSimulator::SimulatorName())
+            pReturn = GearSimulator::MakeScopeSimulator();
+#endif
         else if (choice.Contains(ScopeManualPointing::GetDisplayName()))
             pReturn = new ScopeManualPointing();
         else

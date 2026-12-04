@@ -1294,6 +1294,7 @@ public:
     bool GetSensorTemperature(double *temperature) override;
     PierSide SideOfPier() const;
     void FlipPierSide();
+    bool PulseGuide(GUIDE_DIRECTION direction, int duration);
 };
 
 CameraSimulator::CameraSimulator()
@@ -2022,6 +2023,111 @@ void CameraSimulator::ShowPropertyDialog()
         if (upd.WasModified())
             sim.Initialize();
     }
+}
+
+// Apply a guide pulse to the simulated star field. This replaces upstream's
+// CameraSimulator::ST4PulseGuideScope(): the fork has no on-camera ST4, so the
+// simulator mount (ScopeSimulator below) calls this directly.
+// Returns true on error.
+bool CameraSimulator::PulseGuide(GUIDE_DIRECTION direction, int duration)
+{
+    // render_star uses camera binning explicitly, so relying only on image scale in computing d would
+    // create distances that are too small by a factor of <binning>.
+    // "d" is a guide distance in units of pixels for use in generating offsets in the simulated image
+    double d = SimCamParams::guide_rate * HwBinning * duration / (1000.0 * SimCamParams::image_scale);
+
+    // simulate RA motion scaling according to declination
+    if (direction == WEST || direction == EAST)
+    {
+        double dec = pPointingSource ? pPointingSource->GetDeclinationRadians() : UNKNOWN_DECLINATION;
+        if (dec == UNKNOWN_DECLINATION)
+            dec = radians(25.0); // some arbitrary declination
+        d *= cos(dec);
+    }
+
+    // simulate stiction if option selected
+    if (SimCamParams::use_stiction && (direction == NORTH || direction == SOUTH))
+        d += sim.stictionSim.GetAdjustment(direction, duration, d);
+
+    if (SimCamParams::pier_side == PIER_SIDE_WEST && SimCamParams::reverse_dec_pulse_on_west_side)
+    {
+        // after pier flip, North/South have opposite affect on declination
+        if (direction == NORTH)
+            direction = SOUTH;
+        else if (direction == SOUTH)
+            direction = NORTH;
+    }
+
+    switch (direction)
+    {
+    case WEST:
+        sim.ra_ofs += d;
+        break;
+    case EAST:
+        sim.ra_ofs -= d;
+        break;
+    case NORTH:
+        sim.dec_ofs.incr(d);
+        break;
+    case SOUTH:
+        sim.dec_ofs.incr(-d);
+        break;
+    default:
+        return true;
+    }
+
+    WorkerThread::MilliSleep(duration, WorkerThread::INT_ANY);
+    return false;
+}
+
+// Simulator mount: delivers guide pulses to the simulator camera's star field.
+// It only works paired with the Simulator camera and reports no pointing
+// information (no RA/Dec, no side of pier), so it is meant for dry runs, not
+// as a stand-in for a real mount.
+class ScopeSimulator : public Scope
+{
+    static CameraSimulator *SimCamera()
+    {
+        if (!pCamera || !pCamera->Connected)
+            return nullptr;
+        return dynamic_cast<CameraSimulator *>(pCamera);
+    }
+
+public:
+    ScopeSimulator() { m_Name = GearSimulator::SimulatorName(); }
+
+    bool Connect() override
+    {
+        if (!SimCamera())
+        {
+            pFrame->Alert(_("The Simulator mount requires the Simulator camera to be connected first"));
+            return true; // error
+        }
+        return Scope::Connect();
+    }
+
+    bool HasNonGuiMove() override { return true; }
+
+    MOVE_RESULT Guide(GUIDE_DIRECTION direction, int durationMs) override
+    {
+        CameraSimulator *cam = SimCamera();
+        if (!cam)
+        {
+            Debug.Write("ScopeSimulator: Guide called without a connected Simulator camera\n");
+            return MOVE_ERROR;
+        }
+        return cam->PulseGuide(direction, durationMs) ? MOVE_ERROR : MOVE_OK;
+    }
+};
+
+wxString GearSimulator::SimulatorName()
+{
+    return _("Simulator");
+}
+
+Scope *GearSimulator::MakeScopeSimulator()
+{
+    return new ScopeSimulator();
 }
 
 GuideCamera *GearSimulator::MakeCamSimulator()

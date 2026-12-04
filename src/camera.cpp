@@ -134,6 +134,9 @@ wxArrayString GuideCamera::GuideCameraList()
 #if defined(INDI_CAMERA)
     CameraList.Add(INDICamName());
 #endif
+#if defined(SIMULATOR)
+    CameraList.Add(GearSimulator::SimulatorName());
+#endif
 #if defined(ASCOM_CAMERA)
     {
         wxArrayString ascomCameras = ASCOMCameraFactory::EnumAscomCameras();
@@ -186,6 +189,12 @@ GuideCamera *GuideCamera::Factory(const wxString& choice)
         else if (choice.EndsWith(_T(" (ASCOM)")) || choice.StartsWith(_T("ASCOM ")))
         {
             pReturn = ASCOMCameraFactory::MakeASCOMCamera(choice);
+        }
+#endif
+#if defined(SIMULATOR)
+        else if (choice == GearSimulator::SimulatorName())
+        {
+            pReturn = GearSimulator::MakeCamSimulator();
         }
 #endif
         else if (choice == _("None"))

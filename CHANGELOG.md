@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Simulator camera and Simulator mount, for dry-running a full session (loop, calibrate, guide, dither) without sky or hardware. The camera is PHD2's built-in star-field simulator, now selectable again; the mount exists only to send guide pulses to it (on-camera ST4 stays removed) and refuses to connect unless the Simulator camera is connected. It reports no pointing information, so declination compensation and side-of-pier handling are inactive. The profile wizard pairs the two automatically.
+
 ### Changed
 - Imaging-gear guide log: a switch to another filter wheel, rotator or focuser is no longer logged as a filter/position change, and switching imaging cameras no longer ends an exposure in the log. The shared imaging-gear code also gains per-device overrides and a JSON form of the snapshot, used by openastro-guider's `set_imaging_gear_devices` / `get_imaging_gear` (open-astro/openastro-guider#89); openastro-phd2 has no RPC for them.
 

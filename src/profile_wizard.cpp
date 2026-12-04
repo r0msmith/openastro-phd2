@@ -35,6 +35,7 @@
 #include "phd.h"
 #include "profile_wizard.h"
 #include "calstep_dialog.h"
+#include "gear_simulator.h"
 
 #include <memory>
 #include <wx/gbsizer.h>
@@ -796,7 +797,7 @@ void ProfileWizard::UpdateState(const int change)
             {
                 m_pMountProperties->Show(false);
                 m_pUserProperties->Show(false);
-                m_SelectedMount = _("On-camera");
+                m_SelectedMount = GearSimulator::SimulatorName();
                 m_PositionAware = false;
                 UpdateState(change);
             }
